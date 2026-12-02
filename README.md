@@ -7,3 +7,5 @@
 Настольный интерфейс: `pip install -r requirements.txt`, затем `python main.py`.
 
 Графическое представление сети, пошаговый расчёт, импорт и экспорт TXT.
+
+HTTP API: `uvicorn coursework.web:app`, документация доступна по адресу `/docs`.
