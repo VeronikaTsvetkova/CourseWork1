@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Визуализатор потоковых сетей</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f8fc;color:#303348;font:14px "Segoe UI",sans-serif}nav{display:flex;gap:14px;padding:7px 20px;border-bottom:1px solid #e5e3ef}summary{cursor:pointer}details>div{position:absolute;background:white;padding:6px;border:1px solid #ddd;border-radius:8px;z-index:2}details button{display:block;width:100%;text-align:left;background:white}
+main{display:grid;grid-template-columns:minmax(305px,365px) minmax(0,1fr);gap:18px;padding:16px 20px}aside,article,.stack{display:flex;flex-direction:column;gap:6px}.row,header,footer{display:flex;align-items:center;gap:6px}.form{display:grid;grid-template-columns:auto 1fr;gap:5px;align-items:center}input,select,button{font:inherit}input,select,pre,.table,svg{border:1px solid #e5e3ef;border-radius:8px;background:white;color:inherit;padding:7px}input{width:106px}input[type=number]{appearance:textfield}input::-webkit-inner-spin-button{appearance:none}button{background:#bfebdd;color:#284d48;font-weight:600;border:0;border-radius:9px;padding:7px 10px;cursor:pointer}button:hover{filter:brightness(.96)}button:disabled{opacity:.5;cursor:default}.primary{background:#bdb0e8}.danger{background:#f4d6e6}.stack button{width:235px}.table{height:clamp(100px,18vh,210px);overflow:auto;padding:0}table{width:100%;border-collapse:collapse;text-align:center}th{background:#ede9f8;position:sticky;top:0}td,th{padding:5px;border-bottom:1px solid #e5e3ef}tbody tr{cursor:pointer}tr.selected{background:#e2dcf5}.row select{flex:1;min-width:0}header,footer{justify-content:space-between}.metric{background:#e4f6ef;color:#38695d;border-radius:10px;padding:10px;font-weight:700}svg{width:100%;min-height:300px;flex:1;height:46vh}.details{display:grid;grid-template-columns:3fr 2fr;gap:8px}pre{white-space:pre-wrap;overflow:auto;height:125px;margin:5px 0 0;font:inherit}.error{color:#923454}.error:empty{display:none}dialog{border:1px solid #ddd;border-radius:12px;max-width:min(430px,90vw);color:inherit}dialog p{white-space:pre-line}@media(max-width:800px){main{grid-template-columns:1fr;padding:12px}.details{grid-template-columns:1fr}footer{flex-wrap:wrap}}
+svg#graph{touch-action:none;user-select:none} .vertex{cursor:grab} .vertex:active{cursor:grabbing}
+</style>
+<nav><details><summary>Файл</summary><div><button onclick="$('file').click()">Импорт сети…</button><button onclick="exportFile()">Экспорт сети…</button></div></details><details><summary>Справка</summary><div><button onclick="info('Руководство пользователя','Добавьте рёбра или загрузите пример. Перетаскивайте вершины мышью. Выберите исток и сток, затем запустите расчёт.')">Руководство пользователя</button><button onclick="info('О программе','Визуализатор максимального потока. Алгоритм Форда — Фалкерсона с поиском пути в ширину')">О программе</button></div></details></nav>
+<input hidden id="file" type="file" accept=".txt,text/plain">
+<main><aside><div class="form"><label for="u">Начальная вершина</label><input id="u" placeholder="Например, A"><label for="v">Конечная вершина</label><input id="v" placeholder="Например, B"><label for="cap">Пропускная способность</label><div class="row"><button aria-label="Уменьшить ёмкость" onclick="$('cap').stepDown()">−</button><input id="cap" type="number" min="1" max="1000000000" value="10"><button aria-label="Увеличить ёмкость" onclick="$('cap').stepUp()">+</button></div></div>
+<div class="stack"><button onclick="addEdge()">Добавить ребро</button><button id="remove" class="danger" onclick="removeEdge()">Удалить выбранное ребро</button><button onclick="loadDemo()">Загрузить пример</button><button class="danger" onclick="replace([], 'Граф очищен')">Очистить граф</button></div>
+<div class="error" id="error" role="alert"></div>Рёбра сети<div class="table"><table><thead><tr><th>Откуда</th><th>Куда</th><th>Ёмкость</th></tr></thead><tbody id="edges"></tbody></table></div>
+<div class="row"><label for="source">Исток</label><select id="source"></select><label for="sink">Сток</label><select id="sink"></select></div>
+<button class="primary" onclick="calculate(false)">Рассчитать максимальный поток</button><button onclick="calculate(true)">Пошаговая демонстрация</button><div class="row"><button id="play" onclick="play()">Пуск</button><button id="back" onclick="step(-1)">Шаг назад</button><button id="next" onclick="step(1)">Следующий шаг</button></div><button onclick="reset()">Сброс расчёта</button></aside>
+<article><header>Граф сети<span class="metric" id="metric"></span></header><svg id="graph" viewBox="0 0 900 520" aria-label="Граф сети"></svg><footer><span id="count"></span><div><button aria-label="Отдалить граф" onclick="zoom(.8)">−</button> <button aria-label="Приблизить граф" onclick="zoom(1.25)">+</button> <button onclick="zoom(0)">Вернуть исходный масштаб</button></div></footer><div class="details"><div>Результат расчёта<pre id="result"></pre></div><div>Журнал логирования<pre id="journal"></pre></div></div></article></main>
+<dialog id="dialog"><h3 id="title"></h3><p id="info-message"></p><form method="dialog"><button>Закрыть</button></form></dialog>
+<script>
+function svgNode(parent,tag,attributes){
+    const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [name,value] of Object.entries(attributes))node.setAttribute(name,value);
+    parent.append(node);
+    return node;
+}
+function draw(){
+    const svg=$('graph'), names=vertices();
+    svg.replaceChildren();
+    // Координаты хранятся отдельно от SVG и не сбрасываются при отрисовке
+    syncPositions(names);
+    if(!names.length)return;
+    const current=data?.augmentations[index-1];
+    const defs=svgNode(svg,'defs',{});
+    const colors={forward:'#168D68',reverse:'#D79554',normal:'#9B91B7',selected:'#51466F'};
+    for(const [id,color] of Object.entries(colors)){
+        const arrow=svgNode(defs,'marker',{id,markerWidth:11,markerHeight:10,refX:11,refY:5,orient:'auto',markerUnits:'userSpaceOnUse'});
+        svgNode(arrow,'path',{d:'M0 0 L11 5 L0 10 Z',fill:color});
+    }
+    edges.forEach((edge,i)=>{
+        const {source,target,capacity}=edge;
+        const [x,y]=positions.get(source),[u,v]=positions.get(target);
+        const length=Math.hypot(u-x,v-y)||1,dx=(u-x)/length,dy=(v-y)/length;
+        const start=[x+24*dx,y+24*dy],end=[u-27*dx,v-27*dy];
+        const mid=[(start[0]+end[0])/2,(start[1]+end[1])/2];
+        const paired=edges.some(e=>e.source===target&&e.target===source);
+        const control=paired?'Q '+[mid[0]-42*dy,mid[1]+42*dx].join(' '):'L';
+        const path='M '+start.join(' ')+' '+control+' '+end.join(' ');
+        const change=current?.changes.find(([a,b])=>a===source&&b===target)?.[2]??0;
+        const style=change<0?'reverse':change>0?'forward':i===selected?'selected':'normal';
+        const flow=activeFlows.find(e=>e.source===source&&e.target===target)?.flow??0;
+        svgNode(svg,'path',{d:path,fill:'none',stroke:colors[style],'stroke-width':style==='normal'?2:3.5,'marker-end':'url(#'+style+')'});
+        const offset=paired?29:8;
+        svgNode(svg,'text',{x:mid[0]-dy*offset,y:mid[1]+dx*offset,'text-anchor':'middle',fill:colors[style],'font-weight':'bold'}).textContent=activeFlows.length?flow+'/'+capacity:capacity;
+        if(change||(!data&&flow>0)){
+            const dot=svgNode(svg,'circle',{r:4,fill:change<0?colors.reverse:'#55D9A7',stroke:colors[style]});
+            const motion=svgNode(dot,'animateMotion',{path:change<0?'M '+end.join(' ')+' '+control+' '+start.join(' '):path,dur:'1.333s',repeatCount:'indefinite',begin:'indefinite'});
+            motion.beginElement();
+        }
+    });
+    for(const [name,[x,y]] of positions){
+        const group=svgNode(svg,'g',{'data-vertex':name,class:'vertex'});
+        svgNode(group,'circle',{cx:x,cy:y,r:24,fill:'#c8f0e3',stroke:'#887bb4','stroke-width':2});
+        const label=svgNode(group,'text',{x,y:y+5,'text-anchor':'middle','font-weight':'bold',fill:'#354f4a'});
+        label.textContent=name;
+        if(name.length>4){label.setAttribute('textLength',42);label.setAttribute('lengthAdjust','spacingAndGlyphs')}
+    }
+}
+function syncPositions(names){
+    const demo={A:[450,75],B:[245,220],C:[355,405],D:[655,220],E:[630,405]};
+    for(const name of positions.keys())if(!names.includes(name))positions.delete(name);
+    if(!positions.size && names.length===5 && names.every(name=>Object.hasOwn(demo,name))){
+        for(const name of names)positions.set(name,demo[name]);
+        return;
+    }
+    names.forEach((name,i)=>{
+        if(positions.has(name))return;
+        const angle=2*Math.PI*i/names.length-Math.PI/2;
+        let point=[450+Math.cos(angle)*Math.min(210,35*names.length),260+Math.sin(angle)*Math.min(170,30*names.length)];
+        // Новая вершина по возможности занимает свободное место
+        if([...positions.values()].some(p=>Math.hypot(p[0]-point[0],p[1]-point[1])<48)){
+            outer: for(let y=40;y<=480;y+=55)for(let x=40;x<=860;x+=55){
+                if([...positions.values()].every(p=>Math.hypot(p[0]-x,p[1]-y)>=48)){point=[x,y];break outer}
+            }
+        }
+        positions.set(name,point);
+    });
+}
+const $ = id => document.getElementById(id);
+let edges=[], activeFlows=[], selected=-1, data=null, index=0, timer=null, revision=0, scale=1;
+const positions=new Map();
+let drag=null;
+function vertices(){return [...new Set(edges.flatMap(e=>[e.source,e.target]))].sort()}
+function info(title,message){$('title').textContent=title;$('info-message').textContent=message;$('dialog').showModal()}
+function log(message){$('journal').textContent+=new Date().toLocaleTimeString()+' | '+message+'\n';$('journal').scrollTop=$('journal').scrollHeight}
+function zoom(factor){
+    scale=factor?Math.min(5,Math.max(.25,scale*factor)):1;
+    const w=900/scale,h=520/scale;
+    $('graph').setAttribute('viewBox',[(900-w)/2,(520-h)/2,w,h].join(' '));
+}
+function controls(){
+    $('back').disabled=!data||index===0;
+    $('next').disabled=Boolean(data && index>=data.augmentations.length);
+    $('play').textContent=timer?'Пауза':'Пуск';
+}
+function stop(){clearInterval(timer);timer=null;controls()}
+function reset(){
+    revision++;data=null;index=0;activeFlows=[];stop();
+    $('result').textContent=$('error').textContent='';
+    $('metric').textContent='Максимальный поток: —';draw();
+}
+function selectRow(i){
+    selected=i;$('remove').disabled=i<0;
+    Array.from($('edges').rows).forEach((row,n)=>row.classList.toggle('selected',n===i));
+}
+function refresh(){
+    $('edges').replaceChildren();
+    for(const [i,e] of edges.entries()){
+        const row=$('edges').insertRow();row.tabIndex=0;
+        for(const v of [e.source,e.target,e.capacity])row.insertCell().textContent=v;
+        row.onclick=row.onfocus=()=>selectRow(i);
+    }
+    const names=vertices();
+    for(const id of ['source','sink']){
+        const field=$(id),old=field.value;
+        field.replaceChildren(...names.map(v=>new Option(v,v)));
+        if(names.length)field.value=names.includes(old)?old:(id==='source'?names[0]:names.at(-1));
+    }
+    selectRow(-1);$('count').textContent='Вершин: '+names.length+' · Рёбер: '+edges.length;reset();
+}
+function replace(network,message){positions.clear();drag=null;edges=network;refresh();zoom(0);log(message)}
+function loadDemo(){
+    replace([['A','B',30],['A','D',10],['A','C',40],['B','C',50],['B','E',40],['C','D',20],['C','E',30],['D','E',30]].map(([source,target,capacity])=>({source,target,capacity})),'Загружен учебный пример');
+    $('source').value='A';$('sink').value='E';
+}
+function append(network,source,target,capacity){
+    if(![source,target].every(v=>v&&v.length<=12&&!/[^A-Z]/.test(v)))throw Error('Введите от 1 до 12 заглавных латинских букв в имени вершины');
+    if(source===target)throw Error('Ребро должно соединять разные вершины');
+    if(!Number.isSafeInteger(capacity)||capacity<1||capacity>1e9)throw Error('Введите целую ёмкость от 1 до 1 000 000 000');
+    if(network.some(e=>e.source===source&&e.target===target))throw Error('Такое ребро уже существует');
+    if(network.length>=500)throw Error('Сеть не может содержать более 500 рёбер');
+    network.push({source,target,capacity});
+}
+function addEdge(){
+    try{append(edges,$('u').value,$('v').value,$('cap').valueAsNumber);log('Добавлено ребро '+$('u').value+' → '+$('v').value);$('u').value=$('v').value='';refresh()}
+    catch(e){$('error').textContent=e.message}
+}
+function removeEdge(){if(selected>=0){edges.splice(selected,1);refresh();log('Удалено выбранное ребро')}}
+$('file').onchange=async function(){
+    try{
+        const network=[];
+        for(const line of (await this.files[0].text()).split(/\r?\n/)){
+            if(!line.trim())continue;
+            const parts=line.trim().split(/\s+/);
+            if(parts.length!==3||!/^\+?\d+$/.test(parts[2]))throw Error('Ожидается строка вида A B 10');
+            append(network,parts[0],parts[1],Number(parts[2]));
+        }
+        if(!network.length)throw Error('Файл не содержит рёбер');
+        replace(network,'Сеть импортирована');
+    }catch(e){$('error').textContent=e.message}finally{this.value=''}
+};
+function exportFile(){
+    const file=new Blob(edges.map(e=>[e.source,e.target,e.capacity].join(' ')+'\n'),{type:'text/plain'});
+    const link=document.createElement('a');link.href=URL.createObjectURL(file);link.download='network.txt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+}
+function showStep(){
+    const steps=data.augmentations.slice(0,index),current=steps.at(-1);
+    activeFlows=data.edge_flows.map(e=>({...e,flow:0}));
+    for(const s of steps)for(const [u,v,delta] of s.changes)activeFlows.find(e=>e.source===u&&e.target===v).flow+=delta;
+    const finished=index===data.augmentations.length,total=current?.total??0;
+    $('metric').textContent=(finished?'Максимальный поток: ':'Текущий поток: ')+total;
+    const lines=['Шаг '+index+' из '+data.augmentations.length];
+    if(current)lines.push(current.path.join(' → '),'Приращение: +'+current.bottleneck,'Общий поток: '+total,'Зелёный — увеличение, оранжевый — возврат');
+    if(finished){stop();lines.push('Демонстрация завершена','Минимальный разрез: '+data.min_cut.join(', '))}
+    $('result').textContent=lines.join('\n');
+    draw();controls();
+}
+function step(delta){
+    if(!data){if(delta>0)calculate(true);return}
+    if(delta<0)stop();
+    index=Math.max(0,Math.min(index+delta,data.augmentations.length));
+    showStep();
+}
+async function play(){
+    if(timer){stop();return}
+    if(!data||index===data.augmentations.length){
+        if(!await calculate(true))return;
+    }
+    if(index<data.augmentations.length){timer=setInterval(()=>step(1),1100);controls()}
+}
+async function calculate(demo){
+    reset();const version=revision;
+    try{
+        if(!edges.length)throw Error('Добавьте рёбра или загрузите пример');
+        const response=await fetch('/api/calculate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({edges,source:$('source').value,sink:$('sink').value})});
+        const result=await response.json();if(version!==revision)return;
+        if(!response.ok)throw Error(result.detail||'Ошибка расчёта');
+        log(demo?'Запущена пошаговая демонстрация':'Максимальный поток: '+result.value);
+        if(demo){data=result;index=Math.min(1,data.augmentations.length);showStep();return true}
+        activeFlows=result.edge_flows;draw();$('metric').textContent='Максимальный поток: '+result.value;
+        $('result').textContent=['Максимальный поток: '+result.value,'Увеличивающие пути:',...result.augmentations.map(s=>s.path.join(' → ')+' (+'+s.bottleneck+')'),'Минимальный разрез: '+result.min_cut.join(', '),'Потоки по рёбрам:',...activeFlows.map(e=>e.source+' → '+e.target+': '+e.flow+'/'+e.capacity)].join('\n');
+    }catch(e){if(version===revision)$('error').textContent=e.message}
+}
+$('source').onchange=$('sink').onchange=reset;
+for(const id of ['u','v','cap'])$(id).onkeydown=e=>{if(e.key==='Enter')addEdge()};
+document.querySelector('nav').onclick=e=>{if(e.target.closest('button'))e.target.closest('details').open=false};
+// Переводим координаты указателя в координаты SVG с учётом масштаба
+const graph=$('graph');
+function graphPoint(event){
+    return new DOMPoint(event.clientX,event.clientY).matrixTransform(graph.getScreenCTM().inverse());
+}
+graph.addEventListener('pointerdown',event=>{
+    const vertex=event.target.closest('[data-vertex]');
+    if(!vertex||event.button!==0||drag)return;
+    const name=vertex.dataset.vertex,[x,y]=positions.get(name),point=graphPoint(event);
+    drag={name,id:event.pointerId,dx:x-point.x,dy:y-point.y};
+    // Захват остаётся на самом SVG, даже когда его содержимое перерисовывается
+    graph.setPointerCapture(event.pointerId);event.preventDefault();
+});
+graph.addEventListener('pointermove',event=>{
+    if(!drag||drag.id!==event.pointerId)return;
+    const p=graphPoint(event),x=Math.max(24,Math.min(876,p.x+drag.dx)),y=Math.max(24,Math.min(496,p.y+drag.dy));
+    positions.set(drag.name,[x,y]);draw();
+});
+for(const type of ['pointerup','pointercancel','lostpointercapture'])graph.addEventListener(type,event=>{
+    if(drag?.id===event.pointerId)drag=null;
+});
+refresh();log('Приложение запущено');
+</script></html>

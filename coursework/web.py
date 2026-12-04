@@ -27,7 +27,7 @@ class CalculateInput(BaseModel):
     source: str = Field(min_length=1, max_length=12, pattern=f"^{LABEL_PATTERN}$")
     sink: str = Field(min_length=1, max_length=12, pattern=f"^{LABEL_PATTERN}$")
 
-app = FastAPI(title="Курсовая работа Web", version="1.0.0",
+app = FastAPI(title="Курсовая работа Web", version="2.0.0",
               description="Веб-визуализатор максимального потока.")
 
 @app.exception_handler(RequestValidationError)
@@ -97,6 +97,8 @@ def calculate(payload: CalculateInput):
         logging.exception("Max-flow calculation failed")
         raise HTTPException(status_code=500, detail="Внутренняя ошибка расчёта") from exc
 
+PAGE = Path(__file__).with_name("workspace.html").read_text(encoding="utf-8")
 @app.get("/", response_class=HTMLResponse)
 def home():
-    return "<h1>Визуализатор потоковых сетей</h1><p>HTTP API: <a href='/docs'>Документация</a></p>"
+    """Возвращает страницу визуализатора"""
+    return PAGE
