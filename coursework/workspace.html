@@ -4,9 +4,9 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f7f8fc;color:#303348;font:14px "Segoe UI",sans-serif}nav{display:flex;gap:14px;padding:7px 20px;border-bottom:1px solid #e5e3ef}summary{cursor:pointer}details>div{position:absolute;background:white;padding:6px;border:1px solid #ddd;border-radius:8px;z-index:2}details button{display:block;width:100%;text-align:left;background:white}
 main{display:grid;grid-template-columns:minmax(305px,365px) minmax(0,1fr);gap:18px;padding:16px 20px}aside,article,.stack{display:flex;flex-direction:column;gap:6px}.row,header,footer{display:flex;align-items:center;gap:6px}.form{display:grid;grid-template-columns:auto 1fr;gap:5px;align-items:center}input,select,button{font:inherit}input,select,pre,.table,svg{border:1px solid #e5e3ef;border-radius:8px;background:white;color:inherit;padding:7px}input{width:106px}input[type=number]{appearance:textfield}input::-webkit-inner-spin-button{appearance:none}button{background:#bfebdd;color:#284d48;font-weight:600;border:0;border-radius:9px;padding:7px 10px;cursor:pointer}button:hover{filter:brightness(.96)}button:disabled{opacity:.5;cursor:default}.primary{background:#bdb0e8}.danger{background:#f4d6e6}.stack button{width:235px}.table{height:clamp(100px,18vh,210px);overflow:auto;padding:0}table{width:100%;border-collapse:collapse;text-align:center}th{background:#ede9f8;position:sticky;top:0}td,th{padding:5px;border-bottom:1px solid #e5e3ef}tbody tr{cursor:pointer}tr.selected{background:#e2dcf5}.row select{flex:1;min-width:0}header,footer{justify-content:space-between}.metric{background:#e4f6ef;color:#38695d;border-radius:10px;padding:10px;font-weight:700}svg{width:100%;min-height:300px;flex:1;height:46vh}.details{display:grid;grid-template-columns:3fr 2fr;gap:8px}pre{white-space:pre-wrap;overflow:auto;height:125px;margin:5px 0 0;font:inherit}.error{color:#923454}.error:empty{display:none}dialog{border:1px solid #ddd;border-radius:12px;max-width:min(430px,90vw);color:inherit}dialog p{white-space:pre-line}@media(max-width:800px){main{grid-template-columns:1fr;padding:12px}.details{grid-template-columns:1fr}footer{flex-wrap:wrap}}
-svg#graph{touch-action:none;user-select:none} .vertex{cursor:grab} .vertex:active{cursor:grabbing}
+svg#graph{touch-action:none;user-select:none} .vertex{cursor:grab} .vertex:active{cursor:grabbing} #library-list{width:100%;margin:8px 0} #library-error{white-space:pre-wrap}
 </style>
-<nav><details><summary>Файл</summary><div><button onclick="$('file').click()">Импорт сети…</button><button onclick="exportFile()">Экспорт сети…</button></div></details><details><summary>Справка</summary><div><button onclick="info('Руководство пользователя','Добавьте рёбра или загрузите пример. Перетаскивайте вершины мышью. Выберите исток и сток, затем запустите расчёт.')">Руководство пользователя</button><button onclick="info('О программе','Визуализатор максимального потока. Алгоритм Форда — Фалкерсона с поиском пути в ширину')">О программе</button></div></details></nav>
+<nav><details><summary>Файл</summary><div><button onclick="$('file').click()">Импорт сети…</button><button onclick="exportFile()">Экспорт сети…</button><button onclick="saveToLibrary()">Сохранить сеть в БД…</button><button onclick="showLibrary()">Библиотека сетей…</button></div></details><details><summary>Справка</summary><div><button onclick="info('Руководство пользователя','Добавьте рёбра или загрузите пример. Перетаскивайте вершины мышью. Выберите исток и сток, затем запустите расчёт. В меню «Файл» можно сохранить и открыть сеть из БД.')">Руководство пользователя</button><button onclick="info('О программе','Визуализатор максимального потока. Алгоритм Форда — Фалкерсона с поиском пути в ширину')">О программе</button></div></details></nav>
 <input hidden id="file" type="file" accept=".txt,text/plain">
 <main><aside><div class="form"><label for="u">Начальная вершина</label><input id="u" placeholder="Например, A"><label for="v">Конечная вершина</label><input id="v" placeholder="Например, B"><label for="cap">Пропускная способность</label><div class="row"><button aria-label="Уменьшить ёмкость" onclick="$('cap').stepDown()">−</button><input id="cap" type="number" min="1" max="1000000000" value="10"><button aria-label="Увеличить ёмкость" onclick="$('cap').stepUp()">+</button></div></div>
 <div class="stack"><button onclick="addEdge()">Добавить ребро</button><button id="remove" class="danger" onclick="removeEdge()">Удалить выбранное ребро</button><button onclick="loadDemo()">Загрузить пример</button><button class="danger" onclick="replace([], 'Граф очищен')">Очистить граф</button></div>
@@ -15,6 +15,7 @@ svg#graph{touch-action:none;user-select:none} .vertex{cursor:grab} .vertex:activ
 <button class="primary" onclick="calculate(false)">Рассчитать максимальный поток</button><button onclick="calculate(true)">Пошаговая демонстрация</button><div class="row"><button id="play" onclick="play()">Пуск</button><button id="back" onclick="step(-1)">Шаг назад</button><button id="next" onclick="step(1)">Следующий шаг</button></div><button onclick="reset()">Сброс расчёта</button></aside>
 <article><header>Граф сети<span class="metric" id="metric"></span></header><svg id="graph" viewBox="0 0 900 520" aria-label="Граф сети"></svg><footer><span id="count"></span><div><button aria-label="Отдалить граф" onclick="zoom(.8)">−</button> <button aria-label="Приблизить граф" onclick="zoom(1.25)">+</button> <button onclick="zoom(0)">Вернуть исходный масштаб</button></div></footer><div class="details"><div>Результат расчёта<pre id="result"></pre></div><div>Журнал логирования<pre id="journal"></pre></div></div></article></main>
 <dialog id="dialog"><h3 id="title"></h3><p id="info-message"></p><form method="dialog"><button>Закрыть</button></form></dialog>
+<dialog id="library-dialog"><h3>Библиотека сетей</h3><select id="library-list" size="6" aria-label="Сохранённые сети"></select><p id="library-error" role="alert"></p><div class="row"><button id="library-open" onclick="openSaved()">Открыть</button><button id="library-delete" class="danger" onclick="deleteSaved()">Удалить</button><form method="dialog"><button>Закрыть</button></form></div></dialog>
 <script>
 function svgNode(parent,tag,attributes){
     const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
@@ -84,6 +85,51 @@ function syncPositions(names){
         positions.set(name,point);
     });
 }
+async function requestLibrary(path='',options={}){
+    const response=await fetch('/api/networks'+path,options);
+    const result=await response.json();
+    if(!response.ok)throw Error(result.detail||'Ошибка работы с библиотекой');
+    return result;
+}
+async function saveToLibrary(){
+    if(!edges.length){$('error').textContent='Добавьте рёбра или загрузите пример';return}
+    const name=prompt('Название сохраняемой сети:');
+    if(name===null)return;
+    try{
+        await requestLibrary('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,edges,source:$('source').value,sink:$('sink').value})});
+        log('Сеть сохранена в БД: '+name);info('Библиотека сетей','Сеть сохранена');
+    }catch(e){$('error').textContent=e.message}
+}
+async function refreshLibrary(){
+    const list=$('library-list');list.replaceChildren();
+    $('library-open').disabled=$('library-delete').disabled=true;
+    $('library-error').textContent='Загрузка…';
+    try{
+        const rows=await requestLibrary();
+        for(const row of rows)list.add(new Option(`${row.name} (${row.source} → ${row.sink}, рёбер: ${row.edge_count})`,row.id));
+        list.selectedIndex=rows.length?0:-1;
+        $('library-open').disabled=$('library-delete').disabled=!rows.length;
+        $('library-error').textContent=rows.length?'':'Сохранённых сетей пока нет';
+    }catch(e){$('library-error').textContent=e.message}
+}
+function showLibrary(){ $('library-dialog').showModal();refreshLibrary() }
+async function openSaved(){
+    const id=$('library-list').value;
+    if(!id||(edges.length&&!confirm('Заменить текущую сеть?')))return;
+    try{
+        const saved=await requestLibrary('/'+id);
+        replace(saved.edges,'Сеть открыта из БД: '+saved.name);
+        $('source').value=saved.source;$('sink').value=saved.sink;
+        $('library-dialog').close();
+    }catch(e){$('library-error').textContent=e.message}
+}
+async function deleteSaved(){
+    const id=$('library-list').value;
+    if(!id||!confirm('Удалить выбранную сохранённую сеть?'))return;
+    try{await requestLibrary('/'+id,{method:'DELETE'});log('Сеть удалена из БД');await refreshLibrary()}
+    catch(e){$('library-error').textContent=e.message}
+}
+
 const $ = id => document.getElementById(id);
 let edges=[], activeFlows=[], selected=-1, data=null, index=0, timer=null, revision=0, scale=1;
 const positions=new Map();

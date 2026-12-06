@@ -22,6 +22,7 @@ def main():
     app = QApplication(sys.argv)
     app.setApplicationName('Визуализатор потоковых сетей')
     sys.excepthook = handle_exception
+    # Docker запускается отдельно, открытие окна не зависит от доступности БД
     window = MainWindow()
     window.show()
     return app.exec()

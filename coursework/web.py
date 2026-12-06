@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from coursework.core.models import FlowNetwork, LABEL_PATTERN, LABEL_ERROR
 from coursework.core.algorithms import ford_fulkerson
+from coursework.core import library
 from coursework.core.exceptions import CourseworkError
 
 Path("logs").mkdir(exist_ok=True)
@@ -27,8 +28,8 @@ class CalculateInput(BaseModel):
     source: str = Field(min_length=1, max_length=12, pattern=f"^{LABEL_PATTERN}$")
     sink: str = Field(min_length=1, max_length=12, pattern=f"^{LABEL_PATTERN}$")
 
-app = FastAPI(title="Курсовая работа Web", version="2.0.0",
-              description="Веб-визуализатор максимального потока.")
+app = FastAPI(title="Курсовая работа Web", version="2.2.0",
+              description="Веб-визуализатор максимального потока с библиотекой сетей.")
 
 @app.exception_handler(RequestValidationError)
 async def request_validation_error(request: Request, exc: RequestValidationError):
@@ -67,6 +68,56 @@ async def log_requests(request: Request, call_next):
 def health():
     """Сообщает о готовности сервиса"""
     return {"status": "ok", "service": "Курсовая работа Web"}
+
+class SaveNetworkInput(CalculateInput):
+    name: str = Field(min_length=1, max_length=100)
+
+
+def library_http_error(exc):
+    if isinstance(exc, library.NetworkNotFound):
+        return HTTPException(status_code=404, detail=str(exc))
+    if isinstance(exc, ValueError):
+        return HTTPException(status_code=422, detail=str(exc))
+    return HTTPException(status_code=503, detail=str(exc))
+
+
+@app.get("/api/networks")
+def saved_networks():
+    try:
+        return library.list_networks()
+    except library.LibraryError as exc:
+        raise library_http_error(exc) from exc
+
+
+@app.post("/api/networks", status_code=201)
+def save_network(payload: SaveNetworkInput):
+    try:
+        network = FlowNetwork()
+        for edge in payload.edges:
+            network.add_edge(edge.source, edge.target, edge.capacity)
+        return {"id": library.save_network(payload.name, network, payload.source, payload.sink)}
+    except (ValueError, library.LibraryError) as exc:
+        raise library_http_error(exc) from exc
+
+
+@app.get("/api/networks/{network_id}")
+def open_network(network_id: int):
+    try:
+        name, network, source, sink = library.load_network(network_id)
+        return {"id": network_id, "name": name, "source": source, "sink": sink,
+                "edges": [{"source": e.source, "target": e.target, "capacity": e.capacity} for e in network]}
+    except (ValueError, library.LibraryError) as exc:
+        raise library_http_error(exc) from exc
+
+
+@app.delete("/api/networks/{network_id}")
+def remove_network(network_id: int):
+    try:
+        library.delete_network(network_id)
+        return {"deleted": True}
+    except library.LibraryError as exc:
+        raise library_http_error(exc) from exc
+
 
 @app.post("/api/calculate")
 def calculate(payload: CalculateInput):

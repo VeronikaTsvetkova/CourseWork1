@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from coursework.core.models import FlowNetwork
 from coursework.core.algorithms import ford_fulkerson
+from coursework.core import library
 from coursework.core.exceptions import CourseworkError
 from coursework.core.network_io import DEMO_EDGES, DEMO_VERTICES, read_network, write_network
 
@@ -40,7 +41,9 @@ HELP_TEXT = """Добавьте рёбра, указав вершины и пр�
 
 Выберите исток и сток. «Рассчитать максимальный поток» показывает итог. «Пошаговая демонстрация» показывает первый увеличивающий путь, «Следующий шаг» и «Шаг назад» меняют шаг, «Пуск» запускает автоматический показ.
 
-Через меню «Файл» можно импортировать и экспортировать сеть в TXT (начало, конец и ёмкость на каждой строке). Имена вершин должны состоять только из заглавных латинских букв A–Z."""
+Через меню «Файл» можно импортировать и экспортировать сеть в TXT (начало, конец и ёмкость на каждой строке). Имена вершин должны состоять только из заглавных латинских букв A–Z.
+
+В меню «Файл» можно сохранить сеть в PostgreSQL, открыть её или удалить из общей библиотеки."""
 
 
 class EdgeItem(QGraphicsPathItem):
@@ -143,7 +146,9 @@ class MainWindow(QMainWindow):
         """Создаёт меню приложения"""
         menu = self.menuBar().addMenu('Файл')
         for title, action in [('Импорт сети…', self.import_edges), ('Экспорт сети…', self.export_edges),
-                              ('Выход', self.close)]:
+                              ('Сохранить сеть в БД…', self.save_to_library),
+                              ('Открыть сеть из БД…', self.open_from_library),
+                              ('Удалить сеть из БД…', self.delete_from_library), ('Выход', self.close)]:
             menu.addAction(title, action)
         menu = self.menuBar().addMenu('Справка')
         menu.addAction('Руководство пользователя', self.show_help)
@@ -642,6 +647,60 @@ class MainWindow(QMainWindow):
             return
         self.append_log(f'Сеть экспортирована: {path}')
         self.statusBar().showMessage('Сеть экспортирована', 4000)
+
+    def save_to_library(self):
+        """Сохраняет текущую сеть под выбранным названием"""
+        name, accepted = QInputDialog.getText(self, 'Сохранить сеть в БД', 'Название сети:')
+        if not accepted:
+            return
+        try:
+            library.save_network(name, self.network, self.source_box.currentText(), self.sink_box.currentText())
+        except (ValueError, library.LibraryError) as exc:
+            self.error('Ошибка сохранения', exc)
+            return
+        self.append_log(f'Сеть сохранена в БД: {name}')
+        QMessageBox.information(self, 'Библиотека сетей', 'Сеть сохранена')
+
+    def choose_saved_network(self):
+        try:
+            rows = library.list_networks()
+        except library.LibraryError as exc:
+            self.error('Библиотека сетей', exc)
+            return None
+        if not rows:
+            QMessageBox.information(self, 'Библиотека сетей', 'Сохранённых сетей пока нет')
+            return None
+        # ID не зависит от названия и используется при загрузке и удалении
+        choices = {f"{r['id']} | {r['name']} ({r['source']} → {r['sink']}, рёбер: {r['edge_count']})": r for r in rows}
+        choice, accepted = QInputDialog.getItem(self, 'Библиотека сетей', 'Выберите сеть:', list(choices), 0, False)
+        return choices.get(choice) if accepted else None
+
+    def open_from_library(self):
+        row = self.choose_saved_network()
+        if row is None:
+            return
+        if len(self.network) and QMessageBox.question(self, 'Открыть сеть', 'Заменить текущую сеть?') != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            name, network, source, sink = library.load_network(row['id'])
+        except (ValueError, library.LibraryError) as exc:
+            self.error('Ошибка загрузки', exc)
+            return
+        self.replace_network(network, source, sink)
+        self.append_log(f'Сеть открыта из БД: {name}')
+
+    def delete_from_library(self):
+        row = self.choose_saved_network()
+        if row is None:
+            return
+        if QMessageBox.question(self, 'Удалить сеть', f"Удалить сохранённую сеть «{row['name']}»?") != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            library.delete_network(row['id'])
+        except library.LibraryError as exc:
+            self.error('Ошибка удаления', exc)
+            return
+        self.append_log(f"Сеть удалена из БД: {row['name']}")
 
     def show_help(self):
         """Открывает краткую справку"""

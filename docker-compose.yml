@@ -1,0 +1,56 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: coursework
+      POSTGRES_USER: coursework
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-coursework}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - coursework_db:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U coursework -d coursework"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    command: uvicorn coursework.web:app --host 0.0.0.0 --port 8000
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8000}:8000"
+    environment:
+      DATABASE_URL: "host=db dbname=coursework user=coursework"
+      PGPASSWORD: ${POSTGRES_PASSWORD:-coursework}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - coursework_logs:/app/logs
+    restart: unless-stopped
+
+  desktop:
+    build: .
+    profiles: [desktop]
+    command: ["bash", "/app/scripts/start_desktop.sh"]
+    ports:
+      - "127.0.0.1:${DESKTOP_PORT:-6080}:6080"
+    environment:
+      QT_X11_NO_MITSHM: 1
+      DATABASE_URL: "host=db dbname=coursework user=coursework"
+      PGPASSWORD: ${POSTGRES_PASSWORD:-coursework}
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - coursework_logs:/app/logs
+    restart: unless-stopped
+
+volumes:
+  coursework_logs:
+  coursework_db:
